@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no" />
+  <title>Stock Car Speedway</title>
+  <style>
+    :root { --red:#ff342e; --yellow:#ffc928; --ink:#07101a; }
+    * { box-sizing:border-box; }
+    html,body { width:100%; height:100%; margin:0; overflow:hidden; background:#07101a; color:white; font-family:Impact,"Arial Black",sans-serif; }
+    canvas { position:absolute; inset:0; width:100%; height:100%; }
+    #hud { position:absolute; inset:0; pointer-events:none; padding:18px 24px; }
+    .top { display:flex; justify-content:space-between; align-items:flex-start; }
+    .position { font-size:clamp(24px,4vw,54px); line-height:.82; text-shadow:3px 3px 0 #000; }
+    .position span { display:block; font-family:Arial,sans-serif; font-size:11px; letter-spacing:3px; margin-bottom:8px; }
+    .lap { text-align:right; text-shadow:3px 3px 0 #000; }
+    .lap b { display:block; font-size:clamp(28px,4vw,52px); line-height:.9; }
+    .lap span { font-family:Arial,sans-serif; font-size:11px; letter-spacing:3px; }
+    #speedBox { position:absolute; left:24px; bottom:24px; width:185px; }
+    #speed { font-size:52px; line-height:.85; text-shadow:3px 3px 0 #000; }
+    #speed i { font-family:Arial,sans-serif; font-size:13px; font-style:normal; letter-spacing:2px; }
+    #tach { height:9px; margin-top:10px; border:2px solid white; transform:skewX(-15deg); background:rgba(0,0,0,.55); }
+    #tachFill { height:100%; width:0; background:var(--yellow); }
+    #boostBox { position:absolute; right:24px; bottom:24px; width:150px; }
+    #boostBox span { display:block; text-align:right; font-family:Arial,sans-serif; font-size:11px; letter-spacing:2px; margin-bottom:6px; }
+    #boostRail { height:12px; border:2px solid white; transform:skewX(-15deg); background:rgba(0,0,0,.55); }
+    #boostFill { height:100%; width:100%; background:var(--red); }
+    #start { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; background:linear-gradient(90deg,rgba(3,10,18,.88),rgba(3,10,18,.25),rgba(3,10,18,.88)); transition:.25s; }
+    #start.hidden { opacity:0; pointer-events:none; }
+    .brand { font-size:clamp(42px,9vw,112px); line-height:.78; text-align:center; letter-spacing:-3px; text-shadow:6px 6px 0 #000; }
+    .brand em { display:block; color:var(--yellow); font-style:normal; }
+    #start p { margin:20px 0 14px; font-family:Arial,sans-serif; font-size:12px; letter-spacing:4px; }
+    #go { pointer-events:auto; border:0; background:var(--red); color:white; font:900 22px Impact,sans-serif; letter-spacing:2px; padding:16px 38px; cursor:pointer; clip-path:polygon(8% 0,100% 0,92% 100%,0 100%); }
+    #count { position:absolute; inset:0; display:none; place-items:center; font-size:min(32vw,260px); text-shadow:8px 8px 0 #000; }
+    #count.show { display:grid; }
+    #message { position:absolute; left:50%; top:28%; transform:translateX(-50%) skewX(-5deg); display:none; background:var(--yellow); color:#111; font-size:24px; padding:8px 18px; text-shadow:none; }
+    #message.show { display:block; }
+    #touch { display:none; position:absolute; inset:auto 0 20px; justify-content:space-between; padding:0 18px; pointer-events:none; }
+    .touchcol { display:flex; gap:10px; }
+    .touchbtn { pointer-events:auto; width:72px; height:72px; border:2px solid rgba(255,255,255,.8); border-radius:50%; background:rgba(5,12,20,.48); color:white; font:28px Impact,sans-serif; backdrop-filter:blur(3px); }
+    @media (pointer:coarse), (max-width:700px) { #touch { display:flex; } #speedBox { bottom:108px; left:14px; } #boostBox { bottom:108px; right:14px; } #hud { padding:12px 14px; } }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="hud">
+    <div class="top">
+      <div class="position"><span>POSITION</span><b id="place">1ST</b></div>
+      <div class="lap"><b id="lap">1 / 5</b><span>LAP</span></div>
+    </div>
+    <div id="speedBox"><div id="speed">000 <i>MPH</i></div><div id="tach"><div id="tachFill"></div></div></div>
+    <div id="boostBox"><span>NITRO</span><div id="boostRail"><div id="boostFill"></div></div></div>
+  </div>
+  <div id="count"></div><div id="message"></div>
+  <div id="start">
+    <div class="brand">STOCK CAR<em>SPEEDWAY</em></div>
+    <p>ARROW KEYS / WASD • SPACE TO BOOST</p>
+    <button id="go">START RACE</button>
+  </div>
+  <div id="touch">
+    <div class="touchcol"><button class="touchbtn" data-key="ArrowLeft">◀</button><button class="touchbtn" data-key="ArrowRight">▶</button></div>
+    <div class="touchcol"><button class="touchbtn" data-key="ArrowDown">▼</button><button class="touchbtn" data-key=" ">⚡</button></div>
+  </div>
+<script>
+const canvas=document.getElementById('game'), ctx=canvas.getContext('2d');
+let W,H,DPR,last=0,started=false,raceOver=false;
+const keys={}, racers=[];
+let player={p:0.01,lane:0,speed:0,boost:100,lap:1};
+const laps=5, trackLaps=3.05;
+function resize(){DPR=Math.min(devicePixelRatio||1,2); W=innerWidth; H=innerHeight; canvas.width=W*DPR; canvas.height=H*DPR; ctx.setTransform(DPR,0,0,DPR,0,0)}
+addEventListener('resize',resize); resize();
+const colors=['#ff342e','#ffc928','#22a8ff','#f3f3f3','#7d5cff','#19ca73'];
+for(let i=0;i<7;i++) racers.push({p:i?-.002-i*.018:0,lane:i?((i%3)-1)*.58:0,speed:0.006+(i%4)*.0007,color:colors[i%colors.length],name:i?'CPU':'YOU'});
+function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
+function roadPoint(p,lane){
+  const cx=W*.5, cy=H*.58;
+  const rx=W*.43, ry=H*.30;
+  const a=p*Math.PI*2;
+  return {x:cx+Math.cos(a)*rx*(1+lane*.025)+lane*(W*.09), y:cy+Math.sin(a)*ry};
+}
+function reset(){player={p:.01,lane:0,speed:0,boost:100,lap:1};raceOver=false;racers.forEach((r,i)=>{r.p=i?-.002-i*.018:0;r.lane=i?((i%3)-1)*.58:0;r.speed:.006+(i%4)*.0007});document.getElementById('message').className='';}
+function startRace(){ if(started)return; reset();document.getElementById('start').className='hidden';let n=3;const el=document.getElementById('count');el.className='show';el.textContent=n;const timer=setInterval(()=>{n--;if(n>0)el.textContent=n;if(n===0){el.textContent='GO!';}if(n<0){clearInterval(timer);el.className='';started=true;}},650);}
+document.getElementById('go').onclick=startRace;
+function keyDown(e){if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' '].includes(e.key))e.preventDefault();keys[e.key]=true;if(!started&&!raceOver&&e.key==='Enter')startRace();}
+addEventListener('keydown',keyDown);addEventListener('keyup',e=>keys[e.key]=false);
+document.querySelectorAll('.touchbtn').forEach(b=>{const k=b.dataset.key;const on=e=>{e.preventPrevent;keys[k]=true};b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true});b.addEventListener('pointerup',()=>keys[k]=false);b.addEventListener('pointercancel',()=>keys[k]=false)});
+function update(dt){
+  if(!started)return;
+  const acc=(keys.ArrowUp||keys.w||keys.W)?1.000008:0;
+  if(acc) player.speed=Math.min(.0102,player.speed+.000008*dt); else player.speed=Math.max(.0035,player.speed-.0000025*dt);
+  if(keys.ArrowDown||keys.s||keys.S) player.speed=Math.max(.0022,player.speed-.000006*dt);
+  if((keys[' ']||keys.ArrowRightBoost)&&player.boost>0){player.speed=Math.min(.0124,player.speed+.000009*dt);player.boost=Math.max(0,player.boost-.022*dt)} else player.boost=Math.min(100,player.boost+.006*dt);
+  const steer=.00012*dt*(.8+player.speed/.007);
+  if(keys.ArrowLeft||keys.a||keys.A) player.lane-=steer;
+  if(keys.ArrowRight||keys.d||keys.D) player.lane+=steer;
+  player.lane=clamp(player.lane,-1.18,1.18);
+  player.p+=player.speed*dt;
+  if(player.p>=trackLaps){raceOver=true;started=false;const msg=document.getElementById('message');msg.textContent='FINISH!';msg.className='show';setTimeout(()=>{msg.textContent='RACE COMPLETE';document.getElementById('start').className='';document.querySelector('.brand').innerHTML='RACE<em>COMPLETE</em>';document.getElementById('go').textContent='RACE AGAIN';},700);}
+  player.lap=Math.min(laps,Math.floor(player.p)+1);
+  racers.forEach((r,i)=>{if(i===0)return;r.p+=r.speed*dt*(.96+.05*Math.sin(performance.now()/900+i));r.lane+=Math.sin(performance.now()/1300+i)*.00018*dt;r.lane=clamp(r.lane,-1.15,1.15);});
+  racers[0]=player;
+}
+function drawTrack(){
+  const cx=W*.5,cy=H*.58,rx=W*.43,ry=H*.30;
+  ctx.fillStyle='#2d3e22';ctx.fillRect(0,0,W,H);
+  ctx.globalAlpha=.12;ctx.fillStyle='#5d7447';for(let i=-5;i<W;i+=42){ctx.fillRect(i,0,2,H)}ctx.globalAlpha=1;
+  ctx.beginPath();ctx.ellipse(cx,cy,rx+W*.085,ry+H*.05,0,0,Math.PI*2);ctx.fillStyle='#20262c';ctx.fill();
+  ctx.beginPath();ctx.ellipse(cx,cy,rx+W*.055,ry+H*.03,0,0,Math.PI*2);ctx.fillStyle='#b8b3a7';ctx.fill();
+  ctx.beginPath();ctx.ellipse(cx,cy,rx-W*.018,ry-H*.025,0,0,Math.PI*2);ctx.fillStyle='#3a4145';ctx.fill();
+  ctx.beginPath();ctx.ellipse(cx,cy,rx-W*.07,ry-H*.055,0,0,Math.PI*2);ctx.fillStyle='#2d3e22';ctx.fill();
+  // lanes and speed marks
+  ctx.strokeStyle='rgba(255,255,255,.28)';ctx.lineWidth=2;
+  for(let q=-.7;q<=.7;q+=.35){ctx.beginPath();ctx.ellipse(cx+q*W*.015,cy,rx+W*.055*q*.1,ry+H*.03,0,0,Math.PI*2);ctx.stroke()}
+  ctx.save();ctx.translate(cx,cy);ctx.rotate(-.08);for(let i=0;i<42;i++){ctx.fillStyle=i%2?'#eee':'#3155a8';ctx.fillRect(-rx-W*.05+i*(2*rx+W*.1)/42,-ry-H*.055,12,H*.025)}ctx.restore();
+}
+function drawCar(x,y,scale,color,angle,playerCar=false){
+  ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.scale(scale,scale);
+  ctx.fillStyle='rgba(0,0,0,.38)';ctx.beginPath();ctx.ellipse(0,5,19,7,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#111';ctx.fillRect(-17,-8,5,17);ctx.fillRect(12,-8,5,17);
+  ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(-15,-12);ctx.lineTo(15,-12);ctx.lineTo(19,11);ctx.lineTo(-19,11);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#bfe8ff';ctx.fillRect(-9,-7,18,7);ctx.fillStyle='#111';ctx.fillRect(-11,5,22,4);
+  ctx.fillStyle='#fff';ctx.fillRect(-13,-10,26,3);ctx.fillStyle=playerCar?'#ff342e':'rgba(0,0,0,.45)';ctx.fillRect(-3,-12,6,23);
+  ctx.restore();
+}
+function render(){
+  drawTrack();
+  const all=racers.slice().sort((a,b)=>a.p-b.p).reverse();
+  all.forEach((r,i)=>{const view=r===player?.p:r.p;const lane=r===player?r.lane:r.lane;const q=roadPoint(view%trackLaps,lane);const a=Math.atan2(Math.cos(view*Math.PI*2)*.43*W,-Math.sin(view*Math.PI*2)*.30*H);const d=Math.abs(view-player.p);const scale=clamp(.7+(q.y/H)*.55,.65,1.18);drawCar(q.x,q.y,scale,r.color,a,r===player)});
+  // leader glow and lap marker
+  ctx.strokeStyle='rgba(255,255,255,.9)';ctx.lineWidth=3;ctx.beginPath();ctx.ellipse(W*.5,H*.58,W*.43,W*.30,0,-.02,.2);ctx.stroke();
+  document.getElementById('speed').innerHTML=String(Math.round(player.speed*7800)).padStart(3,'0')+' <i>MPH</i>';document.getElementById('tachFill').style.width=clamp(player.speed/.0124*100,0,100)+'%';document.getElementById('boostFill').style.width=player.boost+'%';document.getElementById('lap').textContent=player.lap+' / '+laps;
+}
+function loop(t){const dt=Math.min(32,t-last||16);last=t;update(dt);render();requestAnimationFrame(loop)}requestAnimationFrame(loop);
+</script>
+</body>
+</html>
